@@ -20,7 +20,7 @@
 | **One-line description** | A web app where a candidate uploads a PDF/DOCX resume, the system extracts skills, and ranks job postings by how well the candidate's skills *semantically* match each job's requirements, with matched/missing-skill breakdowns and LLM-generated resume improvement advice. |
 | **Type** | Full-stack web application (SPA + REST API) |
 | **Repository** | `github.com/Sagarchhikara/SkillSync_Ai` (branch `main`, ~37 commits, first commit 2026-02-28) |
-| **Team (per README)** | Sagar Chhikara, Anirudh Sharma, Bhuvnesh, Chirag |
+| 
 | **Licence** | MIT (README badge) / ISC (package.json) |
 | **Frontend** | React 18 + TypeScript + Vite + Tailwind CSS + shadcn/ui |
 | **Backend** | Node.js + Express 5 (CommonJS) |
