@@ -4,7 +4,7 @@ class GeminiProvider {
     constructor() {
         this.apiKey = process.env.GEMINI_API_KEY || 'mock_key';
         this.isMock = this.apiKey === 'mock_key' || this.apiKey === 'YOUR_GEMINI_API_KEY';
-        this.model = process.env.GEMINI_MODEL || 'gemini-1.5-flash';
+        this.model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
     }
 
     async generateSuggestions(prompt) {

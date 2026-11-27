@@ -11,7 +11,7 @@ class GroqProvider {
                 timeout: 30 * 1000 // 30 seconds timeout
             });
         }
-        this.model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+        this.model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
     }
 
     /**
