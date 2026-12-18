@@ -53,4 +53,10 @@ async function seed() {
     }
 }
 
-seed();
+// Run only when called directly (`node backend/src/scripts/seedJobs.js`),
+// so other scripts can reuse the job list without seeding twice.
+if (require.main === module) {
+    seed();
+}
+
+module.exports = { dummyJobs };

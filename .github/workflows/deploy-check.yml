@@ -1,0 +1,149 @@
+name: Deploy check
+
+# Builds the backend the way Render does, runs it under Render free limits
+# (512 MB RAM, 0.1 CPU) against a throwaway Postgres, and checks sign-in
+# config, jobs, resume upload and matching. Also builds the Vercel frontend.
+
+on:
+  push:
+    branches: [main, "deploy/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: skillsync
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/skillsync?schema=public
+      DIRECT_URL: postgresql://postgres@localhost:5432/skillsync?schema=public
+      NODE_ENV: production
+      AI_PROVIDER: groq
+      GROQ_API_KEY: ci-placeholder
+      GOOGLE_CLIENT_ID: ci-placeholder.apps.googleusercontent.com
+      FRONTEND_URL: https://example.vercel.app
+      TRUST_PROXY: "2"
+      IMAGE: node:22-bookworm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Random JWT secret for this run
+        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Build like Render (npm run render-build)
+        run: |
+          docker run --rm --network host -v "$PWD":/app -w /app \
+            -e NODE_ENV -e DATABASE_URL -e DIRECT_URL \
+            "$IMAGE" npm run render-build
+
+      - name: Seed is idempotent
+        run: |
+          docker run --rm --network host -v "$PWD":/app -w /app \
+            -e NODE_ENV -e DATABASE_URL -e DIRECT_URL \
+            "$IMAGE" node backend/src/scripts/seedIfEmpty.js | tee seed.log
+          grep -q "already in the database" seed.log
+
+      - name: Start under Render free limits (512 MB, 0.1 CPU)
+        run: |
+          docker run -d --name api --network host -v "$PWD":/app -w /app \
+            --memory=512m --memory-swap=512m --cpus=0.1 \
+            -e NODE_ENV -e DATABASE_URL -e DIRECT_URL -e JWT_SECRET \
+            -e AI_PROVIDER -e GROQ_API_KEY -e GOOGLE_CLIENT_ID -e FRONTEND_URL \
+            -e TRUST_PROXY -e PORT=10000 \
+            "$IMAGE" npm start
+          start=$(date +%s)
+          for i in $(seq 1 180); do
+            if curl -fsS http://localhost:10000/api/health >/dev/null 2>&1; then
+              echo "Healthy after $(( $(date +%s) - start ))s"; break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' api)" != "true" ]; then
+              docker logs api; echo "Container stopped"; exit 1
+            fi
+            sleep 2
+          done
+          curl -fsS http://localhost:10000/api/health
+          echo
+          docker stats --no-stream --format 'Memory after startup: {{.MemUsage}}' api
+
+      - name: Smoke test the API
+        run: |
+          set -e
+          base=http://localhost:10000/api
+          curl -fsS "$base/auth/config" | tee config.json; echo
+          grep -q '"googleClientId":"ci-placeholder' config.json
+          curl -fsS "$base/jobs" > jobs.json
+          node -e 'const j=require("./jobs.json"); const list=j.jobs||j.data||j; const n=Array.isArray(list)?list.length:(j.count??0); console.log("jobs:",n); if(!n) process.exit(1)'
+
+          # Test user straight in the database (Google sign-in can't run in CI)
+          user_id=$(docker exec -i "$(docker ps -qf ancestor=postgres:16)" psql -U postgres -d skillsync -tAc \
+            "INSERT INTO users (id,name,email,role,email_verified,updated_at) VALUES (gen_random_uuid(),'CI User','ci@example.com','applicant',true,now()) RETURNING id;" | head -1)
+          echo "user $user_id"
+          token=$(docker run --rm -v "$PWD":/app -w /app -e JWT_SECRET -e U="$user_id" "$IMAGE" \
+            node -e 'console.log(require("jsonwebtoken").sign({_id:process.env.U,email:"ci@example.com",role:"applicant"},process.env.JWT_SECRET,{expiresIn:"10m"}))')
+
+          # Synthetic resume PDF (made with pdfkit, a dev dependency)
+          docker run --rm -v "$PWD":/app -w /app "$IMAGE" node -e '
+            const PDFDocument=require("pdfkit"); const fs=require("fs");
+            const doc=new PDFDocument(); doc.pipe(fs.createWriteStream("ci_resume.pdf"));
+            doc.fontSize(18).text("Test Candidate");
+            doc.fontSize(12).text("Software Engineer with 3 years of experience.");
+            doc.text("Skills: JavaScript, React, Node.js, Express, MongoDB, Docker, AWS, Git, Python, SQL");
+            doc.text("Education: B.E. Computer Science");
+            doc.end();'
+          code=$(curl -s -o upload.json -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -F "userId=$user_id" -F "resume=@ci_resume.pdf;type=application/pdf" "$base/resume/upload")
+          echo "upload HTTP $code"; head -c 600 upload.json; echo
+          [ "${code:0:1}" = "2" ]
+
+          # The committed fixture should parse too
+          code=$(curl -s -o upload2.json -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -F "userId=$user_id" -F "resume=@backend/valid_resume.pdf;type=application/pdf" "$base/resume/upload")
+          echo "fixture upload HTTP $code"; head -c 300 upload2.json; echo
+          [ "${code:0:1}" = "2" ]
+
+          code=$(curl -s -o match.json -w '%{http_code}' -H "Authorization: Bearer $token" "$base/match/auto/$user_id")
+          echo "match HTTP $code"; head -c 600 match.json; echo
+          [ "${code:0:1}" = "2" ]
+
+      - name: Memory and OOM check
+        if: always()
+        run: |
+          docker stats --no-stream --format 'Memory after matching: {{.MemUsage}}' api || true
+          oom=$(docker inspect -f '{{.State.OOMKilled}}' api 2>/dev/null || echo unknown)
+          running=$(docker inspect -f '{{.State.Running}}' api 2>/dev/null || echo false)
+          echo "OOMKilled=$oom Running=$running"
+          docker logs api 2>&1 | tail -40
+          [ "$oom" = "false" ] && [ "$running" = "true" ]
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run build
+      - run: ls -la dist && test -f dist/index.html && test -f dist/app.html

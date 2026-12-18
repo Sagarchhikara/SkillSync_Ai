@@ -1,30 +1,43 @@
+# Render Blueprint for the SkillSync AI backend (Express + Prisma).
+# The frontend is deployed separately on Vercel (see frontend/vercel.json).
+# Full steps: DEPLOY.md
 services:
   - type: web
     name: skillsync-backend
     runtime: node
     plan: free
+    region: singapore
+    branch: main
     rootDir: .
-    buildCommand: npm install && npx prisma generate --schema=backend/prisma/schema.prisma && npx prisma migrate deploy --schema=backend/prisma/schema.prisma
+    # --include=dev: NODE_ENV=production would otherwise skip the Prisma CLI.
+    # Downloads the embedding model into node_modules, applies migrations,
+    # and seeds demo jobs only if the jobs table is empty.
+    buildCommand: npm run render-build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      # Neon pooled connection string (host contains -pooler)
       - key: DATABASE_URL
         sync: false
+      # Neon direct connection string (used by prisma migrate)
       - key: DIRECT_URL
         sync: false
+      # Render generates a random secret; nobody has to type one
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: JWT_EXPIRES_IN
         value: 24h
       - key: AI_PROVIDER
         value: groq
       - key: GROQ_API_KEY
         sync: false
-      - key: FRONTEND_URL
-        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
-
-
+      # Your Vercel URL, e.g. https://skillsync-ai.vercel.app (no trailing slash)
+      - key: FRONTEND_URL
+        sync: false
+      # Requests arrive through Vercel's rewrite and Render's proxy
+      - key: TRUST_PROXY
+        value: "2"
