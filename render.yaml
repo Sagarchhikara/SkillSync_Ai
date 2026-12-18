@@ -6,7 +6,7 @@ services:
     name: skillsync-backend
     runtime: node
     plan: free
-    region: singapore
+    region: oregon
     branch: main
     rootDir: .
     # --include=dev: NODE_ENV=production would otherwise skip the Prisma CLI.

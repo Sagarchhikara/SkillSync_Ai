@@ -40,14 +40,14 @@ Never commit these values. Copy the Neon strings exactly as Neon shows them (kee
 ## Steps
 
 ### 1. Neon database
-1. console.neon.tech → New project `skillsync-ai`, region **AWS Asia Pacific (Singapore)** (same region as Render).
+1. console.neon.tech → New project `skillsync-ai`, region **AWS US West 2 (Oregon)** (same region as the Render service).
 2. **Connect** → copy the pooled string (Connection pooling on) and the direct string (pooling off).
    An existing Neon project with the SkillSync tables works too: `prisma migrate deploy` only applies what's missing.
 
 ### 2. Backend on Render
-1. Render dashboard → **New** → **Blueprint** → pick `SkillSync_Ai` (branch `main`).
+1. The `skill-ai` Blueprint already manages the service `skillsync-backend-9pgl` (Oregon); it syncs on every push to `main`. For a fresh account: Render dashboard → **New** → **Blueprint** → pick `SkillSync_Ai` (branch `main`).
 2. Fill in `DATABASE_URL`, `DIRECT_URL`, `GROQ_API_KEY`, `GOOGLE_CLIENT_ID`; put `http://localhost:5173` in `FRONTEND_URL` for now. **Apply**.
-3. When it's live, open `https://skillsync-backend.onrender.com/api/health` and expect `{"status":"OK"}`.
+3. When it's live, open `https://skillsync-backend-9pgl.onrender.com/api/health` and expect `{"status":"OK"}`.
    If Render gave the service a different URL (name taken), change the rewrite in `frontend/vercel.json` to that URL and push.
 
 ### 3. Frontend on Vercel
@@ -56,7 +56,7 @@ Never commit these values. Copy the Neon strings exactly as Neon shows them (kee
 3. Deploy and copy the production URL.
 
 ### 4. Finish wiring
-1. Render → `skillsync-backend` → **Environment** → `FRONTEND_URL` = your Vercel URL → save and redeploy.
+1. Render → `skillsync-backend-9pgl` → **Environment** → `FRONTEND_URL` = your Vercel URL → save and redeploy.
 2. Google Cloud Console → APIs & Services → Credentials → your OAuth **Web** client → **Authorized JavaScript origins** → add your Vercel URL. Google sign-in only works from origins listed there; it can take a few minutes to apply.
 3. Open the Vercel URL → **Sign in with Google** → upload a resume → check matches.
 
