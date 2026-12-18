@@ -14,6 +14,14 @@ const aiRoutes = require('./routes/aiRoutes');
 
 const app = express();
 
+// Behind Render's proxy (and Vercel's rewrite) the client IP arrives in
+// X-Forwarded-For. TRUST_PROXY tells Express how many proxy hops to trust,
+// so the rate limiter sees the real client instead of the proxy.
+if (process.env.TRUST_PROXY) {
+    const hops = Number(process.env.TRUST_PROXY);
+    app.set('trust proxy', Number.isNaN(hops) ? process.env.TRUST_PROXY : hops);
+}
+
 // 1. Secure HTTP Headers using Helmet
 app.use(helmet());
 

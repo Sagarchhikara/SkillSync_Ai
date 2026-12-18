@@ -1,6 +1,6 @@
 const fs = require('fs').promises;
 const path = require('path');
-const pdfParse = require('pdf-parse');
+const { PDFParse } = require('pdf-parse');
 const mammoth = require('mammoth');
 
 /**
@@ -45,7 +45,15 @@ async function parseResumeFile(filePath) {
 async function parsePdf(filePath) {
   try {
     const dataBuffer = await fs.readFile(filePath);
-    const data = await pdfParse(dataBuffer);
+    // pdf-parse v2 (current pdf.js). v1 bundled pdf.js 1.10 from 2018, which
+    // rejects many valid PDFs on current Node with "bad XRef entry".
+    const parser = new PDFParse({ data: new Uint8Array(dataBuffer) });
+    let data;
+    try {
+      data = await parser.getText();
+    } finally {
+      await parser.destroy();
+    }
     
     const extractedText = data.text ? data.text.trim() : "";
     if (!extractedText) {
