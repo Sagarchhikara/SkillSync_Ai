@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://skillsync-backend.onrender.com/api/:path*"
+      "destination": "https://skillsync-backend-9pgl.onrender.com/api/:path*"
     }
   ]
 }
